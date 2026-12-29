@@ -80,34 +80,47 @@ sudo pkill -9 -f "$DIR/helper.sh"; sudo pmset -a disablesleep 0
 wait_for "comes back by itself after being killed" 1
 
 # ---------- on battery ----------
-# These machines have no battery. So run the installed helper by hand with a pmset that only makes up the power source.
+# These machines have no battery and no lid. So run the installed helper by hand and make up only those two readings.
 # Everything else is real: root, the settings, the thermal probe, the time limits, the places where agents keep their logs
 sudo launchctl bootout "system/$LABEL"
 wait_for "stopped: sleep is allowed" 0
 expect "app: sees that the helper is not running" false "$(app alive)"
-FAKE="$(mktemp -d)/pmset-on-battery"
-cat > "$FAKE" <<'PMSET'
+F="$(mktemp -d)"; echo No > "$F/lid"; touch "$F/asked"
+cat > "$F/pmset" <<'EOS'
 #!/bin/bash
 if [ "$*" = "-g batt" ]; then printf "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t80%%; discharging; present: true\n"; exit; fi
-case "$1" in sleepnow|displaysleepnow) exit ;; esac
+case "$1" in sleepnow|displaysleepnow) echo "$1" >> "$(dirname "$0")/asked"; exit ;; esac
 exec /usr/bin/pmset "$@"
-PMSET
-chmod +x "$FAKE"; BLOG="$(mktemp)"
+EOS
+cat > "$F/ioreg" <<'EOS'
+#!/bin/bash
+/usr/sbin/ioreg "$@"
+printf '  "AppleClamshellState" = %s\n  "AppleClamshellCausesSleep" = Yes\n' "$(cat "$(dirname "$0")/lid")"
+EOS
+chmod +x "$F/pmset" "$F/ioreg"
 sudo env OEO_LIB=1 OEO_HOME="$HOME" OEO_UID="$(id -u)" OEO_INTERVAL=1 \
-  /bin/bash -c 'source "$1"; PMSET="$2"; main' _ "$DIR/helper.sh" "$FAKE" > "$BLOG" 2>&1 &
-battery_bad() { cat "$BLOG"; bad "$1"; }
-for _ in $(seq 20); do grep -q "awake=" "$BLOG" && break; sleep 1; done
-grep -q "awake=0" "$BLOG" || battery_bad "on battery, no agent: sleep is allowed"; ok "on battery, no agent: sleep is allowed"
-grep -q "thermal=[0-3]" "$BLOG" || battery_bad "on battery: the helper can read the temperature"; ok "on battery: the helper can read the temperature"
+  /bin/bash -c 'source "$1"; PMSET="$2/pmset"; IOREG="$2/ioreg"; main' _ "$DIR/helper.sh" "$F" > "$F/log" 2>&1 &
+eventually() { # name, command
+  for _ in $(seq 20); do if eval "$2"; then ok "$1"; return; fi; sleep 1; done
+  cat "$F/log" "$F/asked"; bad "$1"
+}
+eventually "on battery, no agent: sleep is allowed" 'grep -q "awake=0 (agent quiet)" "$F/log"'
+eventually "on battery: the helper can read the temperature" 'grep -q "battery=80% thermal=[0-3]" "$F/log"'
 SESSION="$HOME/.claude/projects/ci test"; mkdir -p "$SESSION"
 printf '{"type":"assistant","message":{"content":"hi"},"timestamp":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$SESSION/s.jsonl"
-for _ in $(seq 20); do [ "$(sleep_blocked)" = 1 ] && break; sleep 1; done
-[ "$(sleep_blocked)" = 1 ] || battery_bad "on battery, Claude Code works: sleep is blocked"; ok "on battery, Claude Code works: sleep is blocked"
-app "battery off" >/dev/null; wait_for "on battery, switched off in the menu: sleep is allowed" 0
-app "battery on" >/dev/null; wait_for "on battery, switched on again: sleep is blocked" 1
-sudo pkill -TERM -f "$FAKE"
-wait_for "on battery, helper stopped: sleep is allowed" 0
-cat "$BLOG"
+eventually "on battery, Claude Code works: sleep is blocked" '[ "$(sleep_blocked)" = 1 ]'
+echo Yes > "$F/lid"
+eventually "lid closed: the screen goes off" 'grep -q displaysleepnow "$F/asked"'
+eventually "lid closed: Low Power Mode is asked for" 'grep -q "lowpower on" "$F/log"'
+expect "lid closed: sleep is still blocked" 1 "$(sleep_blocked)"
+app "battery off"
+eventually "switched off in the menu: sleep is allowed" '[ "$(sleep_blocked)" = 0 ]'
+eventually "switched off in the menu: the Mac is sent to sleep" 'grep -qx sleepnow "$F/asked"'
+echo No > "$F/lid"; app "battery on"
+eventually "lid open, switched on again: sleep is blocked" '[ "$(sleep_blocked)" = 1 ]'
+sudo pkill -TERM -f "$F"
+eventually "helper stopped: sleep is allowed" '[ "$(sleep_blocked)" = 0 ]'
+cat "$F/log"
 
 expect "repairs a stopped helper" installed "$(sudo /bin/bash "$SETUP" install "$USER")"
 wait_for "plugged in again: sleep is blocked" 1

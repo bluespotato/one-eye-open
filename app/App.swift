@@ -141,8 +141,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(action("One Eye Open Website", #selector(openHomepage)))
         if helperStatus != .missing { menu.addItem(action("Uninstall…", #selector(uninstall))) }
-        let quit = NSMenuItem(title: "Quit (Keeps Working)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        if helperStatus == .missing { quit.title = "Quit" }
+        let helperRuns = ![.needsSetup, .stopped].contains(state)
+        let quit = NSMenuItem(title: helperRuns ? "Quit (Keeps Working)" : "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         menu.addItem(quit)
         return menu
