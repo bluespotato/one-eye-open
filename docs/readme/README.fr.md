@@ -39,7 +39,7 @@ L’app n’est pas notariée par Apple, car cela demande un compte développeur
 
 1. Fermez le message avec **Terminé**.
 2. Allez dans **Réglages Système → Confidentialité et sécurité** et faites défiler vers le bas.
-3. À côté du message concernant One Eye Open, cliquez sur **Ouvrir quand même**.
+3. À côté du message concernant One Eye Open, cliquez sur **Ouvrir quand même**, puis confirmez avec votre mot de passe ou Touch ID.
 
 Une seule fois suffit par téléchargement. Si vous préférez, compilez l’app vous-même.
 

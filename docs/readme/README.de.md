@@ -39,7 +39,7 @@ Die App ist nicht von Apple beglaubigt, denn dafür braucht man ein kostenpflich
 
 1. Schließe die Meldung mit **Fertig**.
 2. Öffne **Systemeinstellungen → Datenschutz & Sicherheit** und scrolle nach unten.
-3. Klicke neben der Meldung zu One Eye Open auf **Dennoch öffnen**.
+3. Klicke neben der Meldung zu One Eye Open auf **Dennoch öffnen** und bestätige mit deinem Passwort oder Touch ID.
 
 Das ist nur einmal pro Download nötig. Wenn du das nicht möchtest, baue die App selbst.
 

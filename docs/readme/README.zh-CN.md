@@ -39,7 +39,7 @@ One Eye Open（睁一只眼）是一个 MacBook 菜单栏小工具。不用手�
 
 1. 点 **完成**（Done）关掉提示。
 2. 打开 **系统设置 → 隐私与安全**（System Settings → Privacy & Security），往下滚。
-3. 在提到 One Eye Open 的那一行旁边，点 **仍要打开**（Open Anyway）。
+3. 在提到 One Eye Open 的那一行旁边，点 **仍要打开**（Open Anyway），再用密码或触控 ID 确认。
 
 每次下载只需要做一次。不放心的话，可以自己编译。
 

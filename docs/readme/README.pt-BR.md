@@ -39,7 +39,7 @@ O app não é autenticado pela Apple, pois isso exige uma conta de desenvolvedor
 
 1. Feche a mensagem com **OK**.
 2. Vá em **Ajustes do Sistema → Privacidade e Segurança** e role para baixo.
-3. Ao lado da mensagem sobre o One Eye Open, clique em **Abrir Mesmo Assim**.
+3. Ao lado da mensagem sobre o One Eye Open, clique em **Abrir Mesmo Assim** e confirme com sua senha ou Touch ID.
 
 Isso só é necessário uma vez por download. Se preferir, compile o app você mesmo.
 

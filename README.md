@@ -39,7 +39,7 @@ The app is not notarized: that requires a paid Apple developer account. So macOS
 
 1. Close that message with **Done**.
 2. Go to **System Settings → Privacy & Security** and scroll down.
-3. Next to the message about One Eye Open, click **Open Anyway**.
+3. Next to the message about One Eye Open, click **Open Anyway**, then confirm with your password or Touch ID.
 
 You only do this once per download. If you would rather not, build it yourself.
 

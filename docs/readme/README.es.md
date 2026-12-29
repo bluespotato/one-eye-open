@@ -39,7 +39,7 @@ La app no está certificada por Apple, porque eso requiere una cuenta de desarro
 
 1. Cierra el mensaje con **Aceptar**.
 2. Ve a **Ajustes del Sistema → Privacidad y seguridad** y baja hasta el final.
-3. Junto al mensaje sobre One Eye Open, haz clic en **Abrir igualmente**.
+3. Junto al mensaje sobre One Eye Open, haz clic en **Abrir igualmente** y confirma con tu contraseña o Touch ID.
 
 Solo hay que hacerlo una vez por descarga. Si lo prefieres, puedes compilarla tú.
 
