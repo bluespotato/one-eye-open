@@ -38,6 +38,7 @@ check "plug in -> flag 1"                          "flag 1" "$(p1 BATT AC No No)
 check "unplug, lid open -> only flag 0"            "flag 0" "$(p1 AC BATT No No)"
 check "unplug, lid closed -> flag 0 + sleepnow"    "$(printf 'flag 0\nsleepnow')" "$(p1 AC BATT Yes Yes)"
 check "close lid on AC -> displayoff"              "displayoff" "$(p1 AC AC No Yes)"
+check "close lid on AC with an external display -> leave the displays on" "" "$(p1 AC AC No Yes No)"
 check "lid stays closed on AC -> no repeat"        "" "$(p1 AC AC Yes Yes)"
 check "close lid on battery -> nothing (macOS sleeps by itself)" "" "$(p1 BATT BATT No Yes)"
 check "open lid on AC -> nothing"                  "" "$(p1 AC AC Yes No)"

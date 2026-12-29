@@ -177,7 +177,8 @@ plan() {
   if [ "$lp" != "$prev_lp" ]; then
     if [ "$lp" = 1 ]; then echo "lowpower on"; else echo "lowpower off"; fi
   fi
-  if [ "$prev_lid" = No ] && [ "$lid" = Yes ] && [ "$awake" = 1 ]; then echo "displayoff"; fi
+  # causes=No means an external display is in use with the lid closed: turning displays off would blank that one too
+  if [ "$prev_lid" = No ] && [ "$lid" = Yes ] && [ "$awake" = 1 ] && [ "$causes" = Yes ]; then echo "displayoff"; fi
   # The lid is already closed and we just stopped blocking sleep. The kernel checked SleepDisabled when the lid
   # closed and will not check again, so ask for sleep ourselves. With an external display (causes=No) the Mac is
   # meant to stay on. After a start on battery (prev_awake empty) ask too: the last helper may have been killed
