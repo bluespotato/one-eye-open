@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
 
         let path = Bundle.main.bundlePath
-        // --anywhere is for development: run it straight from the build folder
+        // --anywhere is for looking at the app during development. The helper ignores apps outside Applications
         if !isInApplications(path, home: NSHomeDirectory()) && !CommandLine.arguments.contains("--anywhere") {
             alert("Move One Eye Open to Applications", "Drag it into your Applications folder, then open it from there.", ["Quit"])
             NSApp.terminate(nil)
@@ -47,14 +47,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Read fresh every time, so the icon shows what the Mac is really doing
     private func currentState() -> AwakeState {
-        let paused = UserFiles.isPaused, onAC = Mac.isOnAC(), blocked = Mac.isSleepBlocked()
-        if isMismatch(paused: paused, onAC: onAC, sleepBlocked: blocked) {
+        let paused = UserFiles.isPaused, onAC = Mac.isOnAC(), blocked = Mac.isSleepBlocked(), alive = Helper.isAlive
+        if isMismatch(paused: paused, onAC: onAC, sleepBlocked: blocked, helperAlive: alive) {
             mismatchSince = mismatchSince ?? Date()
         } else {
             mismatchSince = nil
         }
         return awakeState(installed: helperStatus != .missing, paused: paused, onAC: onAC, sleepBlocked: blocked,
-                          mismatchSeconds: mismatchSince.map { -$0.timeIntervalSinceNow } ?? 0)
+                          helperAlive: alive, mismatchSeconds: mismatchSince.map { -$0.timeIntervalSinceNow } ?? 0)
     }
 
     @objc private func refresh() {
@@ -70,8 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
             showMenu()
-        } else if helperStatus == .missing {
-            offerSetup()
+        } else if [.needsSetup, .stopped].contains(currentState()) {
+            offerSetup()   // pausing would do nothing
         } else {
             togglePause()
         }
@@ -127,7 +127,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if helperStatus == .missing {
             menu.addItem(action("Set Up…", #selector(offerSetup)))
         } else {
-            if helperStatus == .outdated { menu.addItem(action("Update Helper…", #selector(offerSetup))) }
+            if helperStatus == .outdated {
+                menu.addItem(action("Update Helper…", #selector(offerSetup)))
+            } else if [.stopped, .stuckAwake, .stuckAsleep].contains(state) {
+                menu.addItem(action("Repair Helper…", #selector(offerSetup)))
+            }
             menu.addItem(action(UserFiles.isPaused ? "Resume" : "Pause", #selector(togglePause)))
             let battery = NSMenuItem(title: "On Battery", action: nil, keyEquivalent: "")
             battery.submenu = batteryMenu(UserFiles.loadSettings())
@@ -186,24 +190,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Setup and removal
 
     @objc private func offerSetup() {
-        let update = helperStatus == .outdated
-        let answer = alert(
-            update ? "Update the One Eye Open helper" : "Set up One Eye Open",
-            update ? "This version comes with a newer background helper. macOS will ask for your password once."
-                : """
-                One Eye Open installs a small background helper that controls sleep. macOS will ask for your password once.
+        helperStatus = Helper.status
+        let (title, text, button) = switch helperStatus {
+        case .missing: ("Set up One Eye Open", """
+            One Eye Open installs a small background helper that controls sleep. macOS will ask for your password once.
 
-                Plugged in: your Mac stays awake with the lid closed.
-                On battery: it stays awake only while Claude Code or Codex is working.
+            Plugged in: your Mac stays awake with the lid closed.
+            On battery: it stays awake only while Claude Code or Codex is working.
 
-                You can pause or uninstall it from the menu bar at any time.
-                """,
-            [update ? "Update" : "Install", "Not Now"])
-        guard answer == .alertFirstButtonReturn, run(Helper.install) else { return }
-        if !update {
-            try? LoginItem.set(true)
-            alert("One Eye Open is ready", "Look for the MacBook in the menu bar. Click it to pause or resume, right-click it for options.", ["OK"])
+            You can pause or uninstall it from the menu bar at any time.
+            """ + (Mac.hasLid() ? "" : "\n\nThis Mac has no lid. It would never go to sleep while One Eye Open is on."), "Install")
+        case .outdated: ("Update the One Eye Open helper",
+                         "This version comes with a newer background helper. macOS will ask for your password once.", "Update")
+        case .current: ("Repair the One Eye Open helper",
+                        "This installs the background helper again. macOS will ask for your password once.", "Repair")
         }
+        let isNew = helperStatus == .missing
+        guard alert(title, text, [button, "Not Now"]) == .alertFirstButtonReturn, run(Helper.install), isNew else { return }
+        try? LoginItem.set(true)
+        alert("One Eye Open is ready", "Look for the MacBook in the menu bar. Click it to pause or resume, right-click it for options.", ["OK"])
     }
 
     @objc private func uninstall() {
@@ -216,9 +221,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// true if it worked. Canceling the password prompt is not an error
-    private func run(_ work: () throws -> Void) -> Bool {
-        defer { helperStatus = Helper.status; refresh() }
-        do { try work(); return true } catch Helper.Failure.failed(let message) {
+    private func run(_ work: () throws -> String?) -> Bool {
+        defer { helperStatus = Helper.status; mismatchSince = nil; refresh() }
+        do {
+            if let note = try work() { alert("Please note", note, ["OK"]) }
+            return true
+        } catch Helper.Failure.failed(let message) {
             alert("That didn't work", message, ["OK"])
         } catch {}
         return false

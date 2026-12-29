@@ -21,7 +21,7 @@ One Eye Open（睁一只眼）是一个 MacBook 菜单栏小工具。不用手�
 3. 打开它。第一次会被 macOS 拦住，解决办法见下面。
 4. 点 **Install**，输入开机密码。这一步会装上控制睡眠的后台程序。
 
-需要 macOS 14 或更新的系统。
+需要一台 MacBook，系统是 macOS 14 或更新。在 macOS 15、26、27 上测试过，14 没有测过。
 
 ### 第一次打开
 
@@ -83,9 +83,13 @@ sudo rm -r "/Library/Application Support/One Eye Open" /Library/LaunchDaemons/io
 ## 使用前要知道
 
 - **发热**：合着盖干活的 MacBook 会热。尽量让它通风，AI 在干活时别塞进很紧的内胆包。过热保护只是最后一道防线。
-- **怎样算「在干活」**：看 Claude Code 和 Codex 日志里最后一条消息的时间，以及 Claude Code 后台任务的输出。如果一条命令安静地跑了很久，超过安静时间就会被当成干完了。经常跑长时间编译的话，把安静时间调长一些。
+- **插着电就完全不睡**，开着盖也一样，屏幕还是会照常关。想让插着电的 Mac 睡觉，先暂停 One Eye Open。
+- **怎样算「在干活」**：看 Claude Code 和 Codex 日志里最后一条消息的时间，以及 Claude Code 后台任务的输出。
+  - 如果一条命令安静地跑了很久，超过安静时间就会被当成干完了。经常跑长时间编译的话，把安静时间调长一些。
+  - Claude Code 留在后台的开发服务器（dev server），只要一直有输出就算在干活。用电池合盖前先关掉它。
+  - 只看默认的文件夹（`~/.claude`、`~/.codex`），用 `CLAUDE_CONFIG_DIR` 或 `CODEX_HOME` 改过位置的看不到。
 - **其他 AI 工具**目前还认不出来。插着电时没有影响。
-- **外接显示器**：如果你平时就是合着盖、接显示器和电源使用，一切照旧。
+- **同类工具只开一个**。除了暂停的时候，One Eye Open 每 5 秒都会把睡眠设置改回它认为对的样子。
 - **每台 Mac 只看一个用户**：谁安装的，就看谁的日志。
 
 ## 它在你的 Mac 上装了什么
@@ -97,7 +101,7 @@ sudo rm -r "/Library/Application Support/One Eye Open" /Library/LaunchDaemons/io
 - **不联网**。两个部分都不使用网络，从 AI 日志里只取最后一条消息的时间。
 - **日志**在 `/var/log/one-eye-open.log`，写着什么时候、为什么挡住或放开了睡眠。
 
-[测试](tests)不需要 root，也不会改动你的系统。每次改代码，还会在全新的 Mac 上真的安装、使用、卸载一遍，覆盖 macOS 15 和 26、Apple 芯片和 Intel。
+[测试](tests)不需要 root，也不会改动你的系统。每次改代码，还会在全新的 Mac 上真的安装、使用、卸载一遍，覆盖 macOS 15 和 26、Apple 芯片和 Intel。那些机器没有盖子和电池，所以真正的合盖只在一台 MacBook Pro 上手动试过。
 
 ## 其他选择
 

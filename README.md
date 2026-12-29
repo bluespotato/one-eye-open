@@ -21,7 +21,7 @@ On battery it also sleeps when the charge drops below 20% or the Mac gets hot. O
 3. Open it. macOS blocks it the first time, see below.
 4. Click **Install** and enter your password. This installs the background helper that controls sleep.
 
-You need macOS 14 or later.
+You need a MacBook with macOS 14 or later. It is tested on macOS 15, 26 and 27, not on 14.
 
 ### First launch
 
@@ -83,9 +83,13 @@ sudo rm -r "/Library/Application Support/One Eye Open" /Library/LaunchDaemons/io
 ## Good to know
 
 - **Heat.** A closed MacBook that is working gets warm. Give it air when you can, and don't put it in a tight sleeve while an agent is running. The heat limit is a safety net, not a plan.
-- **What counts as working.** One Eye Open looks at the time of the last message in Claude Code's and Codex's logs, and at output from Claude Code's background tasks. A single command that runs silently for longer than the quiet time counts as finished. If you run long builds, raise the quiet time.
+- **Plugged in means no sleep at all**, with the lid open too. The screen still turns off as usual. To put a plugged-in Mac to sleep, pause One Eye Open first.
+- **What counts as working.** One Eye Open looks at the time of the last message in Claude Code's and Codex's logs, and at output from Claude Code's background tasks.
+  - A single command that runs silently for longer than the quiet time counts as finished. If you run long builds, raise the quiet time.
+  - A dev server that Claude Code left running in the background counts as working for as long as it keeps printing. Stop it before you close the lid on battery.
+  - Only the default folders are watched (`~/.claude`, `~/.codex`), not ones moved with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
 - **Other agents** are not recognized yet. Plugged in, that makes no difference.
-- **External displays.** If you use the closed MacBook with a display and power, nothing changes for you.
+- **Similar apps.** Use only one at a time. One Eye Open sets sleep back to what it should be every 5 seconds, except while it is paused.
 - **One user per Mac.** The helper watches the logs of the user who installed it.
 
 ## What runs on your Mac
@@ -97,7 +101,7 @@ Controlling sleep needs administrator rights, so you should know what you are in
 - **Nothing leaves your Mac.** Neither part uses the network. From the agent logs it takes only the time of the last message.
 - **The log** at `/var/log/one-eye-open.log` says when and why sleep was blocked or allowed.
 
-[The tests](tests) run without root and change nothing. On every change they also install, use and remove the app on clean Macs with macOS 15 and 26, on Apple silicon and Intel.
+[The tests](tests) run without root and change nothing. Every change is also installed, used and removed on clean Macs with macOS 15 and 26, on Apple silicon and Intel. Those machines have no lid and no battery, so closing the lid has only been tried by hand, on a MacBook Pro.
 
 ## Alternatives
 

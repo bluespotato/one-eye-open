@@ -9,9 +9,12 @@ struct SystemCheck {
         case "helper": print(Helper.status)
         case "blocked": print(Mac.isSleepBlocked().map { $0 ? "1" : "0" } ?? "unreadable")
         case "ac": print(Mac.isOnAC())
+        case "alive": print(Helper.isAlive)
         case "pause": try UserFiles.setPaused(true); print(UserFiles.isPaused)
         case "resume": try UserFiles.setPaused(false); print(UserFiles.isPaused)
         case "limit 50": var s = UserFiles.loadSettings(); s.minBattery = 50; try UserFiles.write(s.text, to: UserFiles.settings); print(UserFiles.loadSettings().minBattery)
+        case "battery on", "battery off":
+            var s = UserFiles.loadSettings(); s.batteryMode = CommandLine.arguments.last!.hasSuffix("on"); try UserFiles.write(s.text, to: UserFiles.settings)
         case "login": print(LoginItem.isOn)
         case "login on": try LoginItem.set(true); print(LoginItem.isOn)
         case "login off": try LoginItem.set(false); print(LoginItem.isOn)

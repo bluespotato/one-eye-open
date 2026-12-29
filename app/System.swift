@@ -9,16 +9,24 @@ enum Mac {
         return IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String? == kIOPMACPowerKey
     }
 
-    /// Is sleep blocked right now? Same value as "SleepDisabled" in `pmset -g`. nil if unreadable
-    static func isSleepBlocked() -> Bool? { property("SleepDisabled", of: "IOPMrootDomain") as? Bool }
+    /// Is sleep blocked right now? Same value as "SleepDisabled" in `pmset -g`. nil if unreadable.
+    /// The property does not exist until somebody sets it for the first time: that means no
+    static func isSleepBlocked() -> Bool? {
+        guard let power = properties(of: "IOPMrootDomain") else { return nil }
+        return power["SleepDisabled"] as? Bool ?? false
+    }
 
-    static func attachedWatts() -> Double? { OneEyeOpen.attachedWatts(property("PowerOutDetails", of: "AppleSmartBattery")) }
+    static func hasLid() -> Bool { properties(of: "IOPMrootDomain")?["AppleClamshellState"] != nil }
 
-    private static func property(_ key: String, of service: String) -> Any? {
+    static func attachedWatts() -> Double? { OneEyeOpen.attachedWatts(properties(of: "AppleSmartBattery")?["PowerOutDetails"]) }
+
+    private static func properties(of service: String) -> [String: Any]? {
         let entry = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(service))
         guard entry != 0 else { return nil }
         defer { IOObjectRelease(entry) }
-        return IORegistryEntryCreateCFProperty(entry, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+        var result: Unmanaged<CFMutableDictionary>?
+        guard IORegistryEntryCreateCFProperties(entry, &result, kCFAllocatorDefault, 0) == KERN_SUCCESS else { return nil }
+        return result?.takeRetainedValue() as? [String: Any]
     }
 }
 
@@ -71,14 +79,21 @@ enum Helper {
         return same ? .current : .outdated
     }
 
-    static func install() throws { try runSetup(["install", NSUserName()], prompt: "One Eye Open wants to install its background helper.") }
-    static func uninstall() throws { try runSetup(["uninstall"], prompt: "One Eye Open wants to remove its background helper.") }
+    /// The helper touches this file every 30 seconds. Older than that means it crashed, hangs or was switched off
+    static var isAlive: Bool {
+        guard let beat = try? FileManager.default.attributesOfItem(atPath: folder + "/heartbeat")[.modificationDate] as? Date else { return false }
+        return abs(beat.timeIntervalSinceNow) < 90
+    }
 
-    private static func runSetup(_ arguments: [String], prompt: String) throws {
+    /// Both return a note for the user, if there is one
+    static func install() throws -> String? { try runSetup(["install", NSUserName()], prompt: "One Eye Open wants to install its background helper.") }
+    static func uninstall() throws -> String? { try runSetup(["uninstall"], prompt: "One Eye Open wants to remove its background helper.") }
+
+    private static func runSetup(_ arguments: [String], prompt: String) throws -> String? {
         guard let setup = Bundle.main.path(forResource: "setup", ofType: "sh") else { throw Failure.failed("The app is incomplete. Please download it again.") }
         var error: NSDictionary?
-        NSAppleScript(source: adminScript(["/bin/bash", setup] + arguments, prompt: prompt))?.executeAndReturnError(&error)
-        guard let error else { return }
+        let output = NSAppleScript(source: adminScript(["/bin/bash", setup] + arguments, prompt: prompt))?.executeAndReturnError(&error)
+        guard let error else { return setupNote(output?.stringValue ?? "") }
         if error[NSAppleScript.errorNumber] as? Int == -128 { throw Failure.canceled }
         throw Failure.failed(error[NSAppleScript.errorMessage] as? String ?? "Unknown error")
     }

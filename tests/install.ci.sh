@@ -12,7 +12,7 @@ PLIST="/Library/LaunchDaemons/$LABEL.plist"
 MINE="$HOME/.one-eye-open"
 
 ok() { echo "ok: $1"; }
-bad() { echo "FAILED: $1"; echo "--- log"; sudo cat /var/log/one-eye-open.log || true; pmset -g; exit 1; }
+bad() { echo "FAILED: $1"; echo "--- log"; sudo tail -40 /var/log/one-eye-open.log || true; pmset -g; exit 1; }
 expect() { [ "$2" = "$3" ] || bad "$1 (want: $2, got: $3)"; ok "$1"; }
 sleep_blocked() { pmset -g | awk '$1 == "SleepDisabled" { v = $2 } END { print v + 0 }'; }
 wait_for() { # name, wanted SleepDisabled value
@@ -32,6 +32,10 @@ swiftc -module-name OneEyeOpen -parse-as-library app/Core.swift app/System.swift
 codesign --force --sign - "$CHECK"
 app() { "$CHECK/Contents/MacOS/OneEyeOpen" "$@"; }
 
+# as if it had been downloaded: macOS refuses to run programs with this mark until the user approves them
+xattr -r -w com.apple.quarantine "0383;$(printf %x "$(date +%s)");Safari;" "$APP"
+mkdir -p "$MINE"; echo "$APP" > "$MINE/app-path"   # the app does this itself when it starts, checked further down
+
 expect "sleep is allowed before installing" 0 "$(sleep_blocked)"
 expect "app: sees that the helper is missing" missing "$(app helper)"
 expect "installs" installed "$(sudo /bin/bash "$SETUP" install "$USER")"
@@ -46,6 +50,7 @@ expect "watches this user's home" "$HOME" "$(plutil -extract EnvironmentVariable
 expect "app: sees that the helper is installed" current "$(app helper)"
 expect "app: reads that sleep is blocked" 1 "$(app blocked)"
 expect "app: reads that it is plugged in" true "$(app ac)"
+expect "app: sees that the helper is running" true "$(app alive)"
 
 expect "app: pauses" true "$(app pause)"
 expect "only the user can read the settings folder" 700 "$(stat -f %Lp "$MINE")"
@@ -74,6 +79,42 @@ expect "app: the helper is current again" current "$(app helper)"
 sudo pkill -9 -f "$DIR/helper.sh"; sudo pmset -a disablesleep 0
 wait_for "comes back by itself after being killed" 1
 
+# ---------- on battery ----------
+# These machines have no battery. So run the installed helper by hand with a pmset that only makes up the power source.
+# Everything else is real: root, the settings, the thermal probe, the time limits, the places where agents keep their logs
+sudo launchctl bootout "system/$LABEL"
+wait_for "stopped: sleep is allowed" 0
+expect "app: sees that the helper is not running" false "$(app alive)"
+FAKE="$(mktemp -d)/pmset-on-battery"
+cat > "$FAKE" <<'PMSET'
+#!/bin/bash
+if [ "$*" = "-g batt" ]; then printf "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t80%%; discharging; present: true\n"; exit; fi
+case "$1" in sleepnow|displaysleepnow) exit ;; esac
+exec /usr/bin/pmset "$@"
+PMSET
+chmod +x "$FAKE"; BLOG="$(mktemp)"
+sudo env OEO_LIB=1 OEO_HOME="$HOME" OEO_UID="$(id -u)" OEO_INTERVAL=1 \
+  /bin/bash -c 'source "$1"; PMSET="$2"; main' _ "$DIR/helper.sh" "$FAKE" > "$BLOG" 2>&1 &
+battery_bad() { cat "$BLOG"; bad "$1"; }
+for _ in $(seq 20); do grep -q "awake=" "$BLOG" && break; sleep 1; done
+grep -q "awake=0" "$BLOG" || battery_bad "on battery, no agent: sleep is allowed"; ok "on battery, no agent: sleep is allowed"
+grep -q "thermal=[0-3]" "$BLOG" || battery_bad "on battery: the helper can read the temperature"; ok "on battery: the helper can read the temperature"
+SESSION="$HOME/.claude/projects/ci test"; mkdir -p "$SESSION"
+printf '{"type":"assistant","message":{"content":"hi"},"timestamp":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$SESSION/s.jsonl"
+for _ in $(seq 20); do [ "$(sleep_blocked)" = 1 ] && break; sleep 1; done
+[ "$(sleep_blocked)" = 1 ] || battery_bad "on battery, Claude Code works: sleep is blocked"; ok "on battery, Claude Code works: sleep is blocked"
+app "battery off" >/dev/null; wait_for "on battery, switched off in the menu: sleep is allowed" 0
+app "battery on" >/dev/null; wait_for "on battery, switched on again: sleep is blocked" 1
+sudo pkill -TERM -f "$FAKE"
+wait_for "on battery, helper stopped: sleep is allowed" 0
+cat "$BLOG"
+
+expect "repairs a stopped helper" installed "$(sudo /bin/bash "$SETUP" install "$USER")"
+wait_for "plugged in again: sleep is blocked" 1
+expect "app: sees that it is running again" true "$(app alive)"
+
+# ---------- the app itself ----------
+xattr -r -d com.apple.quarantine "$APP"   # what "Open Anyway" stands for; there is nobody here to click it
 rm "$MINE/app-path"
 open "$APP"
 for _ in $(seq 15); do [ -f "$MINE/app-path" ] && break; sleep 1; done

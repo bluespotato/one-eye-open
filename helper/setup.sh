@@ -16,10 +16,17 @@ PLIST="/Library/LaunchDaemons/$LABEL.plist"
 LOG=/var/log/one-eye-open.log
 OWNER=(-o root -g wheel)
 RETRY_WAIT=3
+PROBE_LIMIT=5   # seconds
 
 die() { echo "$*" >&2; exit 1; }
 
-home_of() { dscl /Search -read "/Users/$1" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p'; }
+# As a plist, because the plain output puts values with spaces on the next line
+home_of() { dscl -plist /Search -read "/Users/$1" NFSHomeDirectory 2>/dev/null | parse_home; }
+parse_home() {
+  local home
+  home=$(plutil -extract 'dsAttrTypeStandard:NFSHomeDirectory.0' raw -o - - 2>/dev/null) || return 0
+  echo "$home"
+}
 
 # args: home uid. plutil writes the values, so special characters in a path cannot break the file
 write_plist() {
@@ -52,6 +59,12 @@ start_helper() {
   return 1
 }
 
+probe_works() {
+  local value
+  value=$(perl -e 'alarm shift; exec { $ARGV[0] } @ARGV' "$PROBE_LIMIT" "$DIR/thermal" 2>/dev/null) || return 1
+  case "$value" in [0-3]) return 0 ;; *) return 1 ;; esac
+}
+
 do_install() {
   local user="$1" home uid file
   [ -n "$user" ] && [ "$user" != root ] || die "Usage: setup.sh install <user name> (not root)"
@@ -64,26 +77,32 @@ do_install() {
   install -d -m 755 "${OWNER[@]}" "$DIR"
   install -m 755 "${OWNER[@]}" "$SRC/helper.sh" "$DIR/helper.sh"
   install -m 755 "${OWNER[@]}" "$SRC/thermal" "$DIR/thermal"
+  # The copies keep the "downloaded from the internet" mark, and macOS may refuse to run a program that has it
+  for file in helper.sh thermal; do xattr -d com.apple.quarantine "$DIR/$file" 2>/dev/null || true; done
   # the log names project folders, so other accounts on this Mac should not be able to read it
   [ -e "$LOG" ] || install -m 640 "${OWNER[@]}" /dev/null "$LOG"
   chgrp admin "$LOG" 2>/dev/null || true
   chmod 640 "$LOG"
   write_plist "$home" "$uid"
-  start_helper || die "The helper did not start. Your Mac sleeps normally; please try again in a minute."
+  start_helper || die "The helper did not start, so your Mac sleeps normally. Please try again in a minute. If that doesn't help, see if it is switched off in System Settings > General > Login Items."
   echo "installed"
+  # Lines after the first are shown to the user
+  probe_works || echo "The temperature probe does not run on this Mac, so it can only stay awake while plugged in."
 }
 
 do_uninstall() {
+  local note=""
   stop_helper
   # If a killed helper left Low Power Mode on, restore it with the helper's own function
   if [ -f "$DIR/energy-mode.orig" ] && [ -f "$DIR/helper.sh" ]; then
     OEO_LIB=1 /bin/bash -c 'source "$1"; lowpower_off' _ "$DIR/helper.sh" \
-      || echo "Could not restore the energy mode. Please check System Settings > Battery."
+      || note="Low Power Mode may still be on. Please check System Settings > Battery."
   fi
   pmset -a disablesleep 0
-  rm -f "$PLIST" "$DIR/helper.sh" "$DIR/thermal" "$DIR/energy-mode.orig" "$LOG"
+  rm -f "$PLIST" "$DIR/helper.sh" "$DIR/thermal" "$DIR/energy-mode.orig" "$DIR/heartbeat" "$LOG"
   rmdir "$DIR" 2>/dev/null || true
   echo "uninstalled"
+  if [ -n "$note" ]; then echo "$note"; fi
 }
 
 main() {

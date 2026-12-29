@@ -27,14 +27,14 @@ AC_HOT=3            # plugged in: allow sleep at "critical"
 AC_COOL=1           # plugged in, after overheating: block sleep again once back to "fair"
 HELPER_TIMEOUT=3    # seconds any outside command may take: one hung command must not freeze the heat and battery checks
 SLEEP_RETRY=30      # still awake this many seconds after asking for sleep: ask again
-PMSET=pmset; IOREG=ioreg; THERMAL="$SYSTEM_DIR/thermal"   # replaced by fakes in the tests
+PMSET=pmset; IOREG=ioreg; TIMEOUT=/usr/bin/timeout; THERMAL="$SYSTEM_DIR/thermal"   # replaced by fakes in the tests
 
 # Files the user (or the app, which runs as the user) can write. Treated as untrusted input:
 # only checked for existence, or parsed for known keys with numbers in a fixed range. Never executed.
 USER_DIR="$OEO_HOME/.one-eye-open"
 PAUSE_FLAG="$USER_DIR/paused"
 SETTINGS="$USER_DIR/settings"
-APP_PATH_FILE="$USER_DIR/app-path"
+APP_PATH_FILE="$USER_DIR/app-path"   # where the app is; the app writes this down itself
 
 # Where agents keep their logs: "folder|file name;folder|file name"
 # *.jsonl = conversation logs, judged by the time of the last message
@@ -60,9 +60,9 @@ BATTERY_MODE=1; MIN_BATTERY=20; QUIET_MIN=10
 load_settings() {
   local text=""
   if [ -f "$SETTINGS" ]; then text=$(bounded head -c 4096 "$SETTINGS" 2>/dev/null | tr -d '\0'); fi
-  BATTERY_MODE=$(setting battery_mode 1 0 1 <<<"$text")     # 0 = never stay awake on battery
-  MIN_BATTERY=$(setting min_battery 20 10 90 <<<"$text")    # percent
-  QUIET_MIN=$(setting quiet_minutes 10 1 120 <<<"$text")    # minutes without activity before an agent counts as finished
+  BATTERY_MODE=$(printf '%s\n' "$text" | setting battery_mode 1 0 1)     # 0 = never stay awake on battery
+  MIN_BATTERY=$(printf '%s\n' "$text" | setting min_battery 20 10 90)    # percent
+  QUIET_MIN=$(printf '%s\n' "$text" | setting quiet_minutes 10 1 120)    # minutes without activity before an agent counts as finished
 }
 
 # ---------- reading the Mac ----------
@@ -114,13 +114,19 @@ battery_energy_mode() {
 }
 
 # Has the user paused us, or deleted the app? Then the Mac should behave normally.
-# The app writes down where it lives on every launch. If it is gone, nobody is left to turn this helper off
+# If the app is gone, nobody is left to turn this helper off. Only the two Applications folders are looked at
 is_off() {
-  local app
+  local app="" status
   if [ -e "$PAUSE_FLAG" ] || [ -L "$PAUSE_FLAG" ]; then echo paused; return; fi
-  [ -f "$APP_PATH_FILE" ] || return
-  app=$(bounded head -c 1024 "$APP_PATH_FILE" 2>/dev/null | head -1)
-  case "$app" in /*) bounded /bin/test -e "$app" || echo "app removed" ;; esac
+  if [ -f "$APP_PATH_FILE" ]; then app=$(bounded head -c 1024 "$APP_PATH_FILE" 2>/dev/null | head -1); fi
+  case "$app" in
+    *..*) ;;
+    /Applications/*|"$OEO_HOME"/Applications/*)
+      bounded /bin/test -e "$app"; status=$?
+      [ "$status" = 1 ] || return   # 1 = not there. Anything else (0 = there, or the check itself failed): carry on
+      ;;
+  esac
+  echo "app removed"
 }
 
 # ---------- decisions (pure functions, no side effects) ----------
@@ -167,13 +173,15 @@ want_lowpower() {
 }
 
 # Compares the previous round with this one and prints the actions to take, one per line, in a fixed order
-# args: prev_src src prev_lid lid causes prev_awake awake prev_lp lp (prev_src and prev_awake are empty after a start)
+# args: prev_src src prev_lid lid causes prev_awake awake prev_lp lp actual
+# (prev_src and prev_awake are empty after a start; actual = SleepDisabled as it is right now: 1, 0 or ? unreadable)
 # actions: flag 1|0 / lowpower on|off / displayoff / sleepnow
 plan() {
   local prev_src="$1" src="$2" prev_lid="$3" lid="$4" causes="$5"
-  local prev_awake="$6" awake="$7" prev_lp="$8" lp="$9"
-  # repeat the flag whenever the power source changes, which also corrects changes made by other programs
-  if [ "$awake" != "$prev_awake" ] || [ "$src" != "$prev_src" ]; then echo "flag $awake"; fi
+  local prev_awake="$6" awake="$7" prev_lp="$8" lp="$9" actual="${10:-?}" foreign=0
+  # Another program changed the setting: put it right. Not while paused, so other tools can be used then
+  if [ "$src" != OFF ] && [ "$actual" != "?" ] && [ "$actual" != "$awake" ]; then foreign=1; fi
+  if [ "$awake" != "$prev_awake" ] || [ "$src" != "$prev_src" ] || [ "$foreign" = 1 ]; then echo "flag $awake"; fi
   if [ "$lp" != "$prev_lp" ]; then
     if [ "$lp" = 1 ]; then echo "lowpower on"; else echo "lowpower off"; fi
   fi
@@ -184,7 +192,7 @@ plan() {
   # meant to stay on. After a start on battery (prev_awake empty) ask too: the last helper may have been killed
   # while it was holding the Mac awake
   if [ "$awake" = 0 ] && [ "$lid" = Yes ] && [ "$causes" = Yes ]; then
-    if [ "$prev_awake" = 1 ] || { [ -z "$prev_awake" ] && [ "$src" = BATT ]; }; then echo "sleepnow"; fi
+    if [ "$prev_awake" = 1 ] || [ "$foreign" = 1 ] || { [ -z "$prev_awake" ] && [ "$src" = BATT ]; }; then echo "sleepnow"; fi
   fi
 }
 
@@ -208,8 +216,8 @@ awake_reason() {
 
 # Run a command with a time limit. macOS versions without `timeout` use perl's alarm
 bounded() {
-  if [ -x /usr/bin/timeout ]; then /usr/bin/timeout -k 1 "$HELPER_TIMEOUT" "$@"
-  elif [ -x /usr/bin/perl ]; then /usr/bin/perl -e 'alarm shift; exec @ARGV or exit 127' "$HELPER_TIMEOUT" "$@"
+  if [ -x "$TIMEOUT" ]; then "$TIMEOUT" -k 1 "$HELPER_TIMEOUT" "$@"
+  elif [ -x /usr/bin/perl ]; then /usr/bin/perl -e 'alarm shift; exec { $ARGV[0] } @ARGV or exit 127' "$HELPER_TIMEOUT" "$@"
   else "$@"; fi
 }
 pm() { bounded "$PMSET" "$@"; }
@@ -239,20 +247,24 @@ newest_talk() {
 }
 
 # args: sources minutes -> the first log with recent activity as "epoch-seconds path"; prints nothing if there is none
+# find -H: the folder itself may be a link (people keep these folders elsewhere). -print0: names may contain line breaks
 active_agent_file() {
-  local dir glob file lo hi talk
+  local dir glob file lo hi talk seen latest
   lo=$(date -u -v-"$2"M +%Y-%m-%dT%H:%M:%S); hi=$(date -u -v+1M +%Y-%m-%dT%H:%M:%S)
+  latest=$(( $(date +%s) + 60 ))   # times in the future come from a clock that was wrong
   while IFS='|' read -r dir glob; do
     [ -n "$glob" ] && [ -d "$dir" ] || continue
-    while IFS= read -r file; do
+    while IFS= read -r -d '' file; do
       case "$glob" in
         *.jsonl) talk=$(newest_talk "$file" "$lo" "$hi"); [ -n "$talk" ] || continue
-                 echo "$(date -j -u -f %Y-%m-%dT%H:%M:%S "${talk:0:19}" +%s) $file" ;;
-        *) echo "$(stat -f %m "$file") $file" ;;
+                 seen=$(date -j -u -f %Y-%m-%dT%H:%M:%S "${talk:0:19}" +%s) || continue ;;
+        *) seen=$(stat -f %m "$file") || continue
+           [ "$seen" -le "$latest" ] || continue ;;
       esac
+      echo "$seen $file"
       return
-    done < <(bounded find "$dir" -type f -name "$glob" -mmin "-$2" 2>/dev/null)
-  done < <(tr ';' '\n' <<<"$1")
+    done < <(bounded find -H "$dir" -type f -name "$glob" -mmin "-$2" -print0 2>/dev/null)
+  done < <(printf '%s\n' "$1" | tr ';' '\n')
 }
 
 # The original mode goes to disk before Low Power Mode is turned on: a restart does not undo this setting,
@@ -310,11 +322,22 @@ run_action() { # returns 1 if it had no effect
 prev_src=""; prev_lid=No; prev_awake=""; prev_lp=0
 agent_seen=0; agent_file=""    # last agent activity we know of, and the log it came from
 sleep_asked=0; last_tick=0     # when we asked for sleep (0 = nothing pending); when the previous round ran
+released=0                     # when we last stopped blocking sleep
+last_beat=0                    # when we last touched the heartbeat file
+
+# The app looks at the time of this file to see that the helper is alive (it cannot look at root processes itself)
+heartbeat() { # arg: now
+  if [ $(($1 - last_beat)) -ge 30 ] || [ "$1" -lt "$last_beat" ]; then
+    touch "$STATE_DIR/heartbeat" 2>/dev/null; last_beat="$1"
+  fi
+}
+
 
 # Is an agent working right now? The last activity is remembered instead of being worked out from scratch each time:
 # one screenshot is a line of over 1 MB that can push the last message out of the part newest_talk reads
 agent_working() {
   local now="$1" hit seen
+  if [ "$agent_seen" -gt $((now + 60)) ]; then agent_seen=0; fi   # the clock was corrected
   if [ "$agent_seen" -le $((now - 60)) ]; then   # seen within the last minute: no need to scan again
     hit=$(active_agent_file "$AGENT_SOURCES" "$QUIET_MIN")
     seen="${hit%% *}"
@@ -324,17 +347,17 @@ agent_working() {
 }
 
 tick() {
-  local now batt rootdomain src off lid lid_raw causes thermal pct agent=No latch awake lp action ok_awake=1 ok_lp=1
+  local now batt rootdomain src off lid lid_raw causes thermal pct agent=No latch awake actual lp action ok_awake=1 ok_lp=1
   now=$(clock)
   load_settings
   batt=$(read_twice pm -g batt)
-  src=$(power_source <<<"$batt")
+  src=$(printf '%s\n' "$batt" | power_source)
   off=$(is_off); if [ -n "$off" ]; then src=OFF; fi
-  pct=$(battery_percent <<<"$batt")
+  pct=$(printf '%s\n' "$batt" | battery_percent)
   rootdomain=$(read_twice bounded "$IOREG" -r -k AppleClamshellState -d 1)  # holds both lid values, so read it once
-  lid_raw=$(lid_state <<<"$rootdomain")
+  lid_raw=$(printf '%s\n' "$rootdomain" | lid_state)
   lid="$lid_raw"; if [ "$lid" = "?" ]; then lid="$prev_lid"; fi
-  causes=$(clamshell_causes_sleep <<<"$rootdomain")
+  causes=$(printf '%s\n' "$rootdomain" | clamshell_causes_sleep)
   thermal=$(thermal_value "$(bounded "$THERMAL" 2>/dev/null)")
   if [ "$src" = BATT ] && [ "$BATTERY_MODE" = 1 ] && agent_working "$now"; then agent=Yes; fi  # not needed when plugged in
 
@@ -342,18 +365,30 @@ tick() {
   awake=$(want_awake "$src" "$thermal" "$pct" "$agent" "$latch")
   if [ "$src" = BATT ] && [ "$lid_raw" = "?" ]; then awake=0; fi    # on battery and unsure about the lid: allow sleep
   lp=$(want_lowpower "$src" "$lid" "$awake")
+  actual=$(pm -g 2>/dev/null | sleep_disabled)
 
   if [ "$src" != "$prev_src" ]; then log "power=$src"; fi
   if [ "$awake" != "$prev_awake" ]; then
     log "awake=$awake ($(awake_reason "$src" "$thermal" "$pct" "$agent" "$latch" "$lid_raw" "$off")) battery=$pct% thermal=$thermal"
-    if [ "$agent" = Yes ]; then log "agent: $agent_file"; fi
+    if [ "$agent" = Yes ]; then log "agent: ${agent_file//[$'\n\r']/?}"; fi
+  elif [ "$src" = "$prev_src" ] && [ "$src" != OFF ] && [ "$actual" != "?" ] && [ "$actual" != "$awake" ]; then
+    log "another program set SleepDisabled to $actual"
   fi
   while IFS= read -r action; do
     [ -n "$action" ] || continue
     if ! run_action "$action"; then
       case "$action" in flag*) ok_awake=0 ;; "lowpower off") ok_lp=0 ;; esac
     fi
-  done < <(plan "$prev_src" "$src" "$prev_lid" "$lid" "$causes" "$prev_awake" "$awake" "$prev_lp" "$lp")
+  done < <(plan "$prev_src" "$src" "$prev_lid" "$lid" "$causes" "$prev_awake" "$awake" "$prev_lp" "$lp" "$actual")
+  if [ "$awake" = 0 ] && [ "$prev_awake" = 1 ] && [ "$ok_awake" = 1 ]; then released="$now"; fi
+
+  # The lid just closed and macOS should put the Mac to sleep by itself. But if it closed in the instant before our
+  # "flag 0", the kernel still saw sleep blocked, and it never looks again. So treat it as a pending request: if we are
+  # still running half a minute from now, ask for sleep. While paused only right after our own release
+  if [ "$awake" = 0 ] && [ "$lid" = Yes ] && [ "$prev_lid" = No ] && [ "$causes" = Yes ] && [ "$sleep_asked" = 0 ] \
+     && [ $((now - last_tick)) -le "$SLEEP_RETRY" ] && { [ "$src" != OFF ] || [ $((now - released)) -le 15 ]; }; then
+    sleep_asked="$now"
+  fi
 
   # Asked for sleep but still running round after round = it did not sleep, so ask again. A long gap = it did sleep
   if [ "$awake" = 1 ] || [ "$lid" = No ] || [ "$causes" = No ] || [ $((now - last_tick)) -gt "$SLEEP_RETRY" ]; then
@@ -367,18 +402,22 @@ tick() {
   last_tick="$now"; prev_lid="$lid"
   if [ "$ok_awake" = 1 ]; then prev_src="$src"; prev_awake="$awake"; fi
   if [ "$ok_lp" = 1 ]; then prev_lp="$lp"; fi
+  heartbeat "$now"
 }
 
 # If the last run could not restore the energy mode (killed, empty battery), restore it first
 startup() {
   log "started"
-  if [ -e "$STATE_DIR/energy-mode.orig" ]; then run_action "lowpower off"; fi
+  if [ -e "$STATE_DIR/energy-mode.orig" ]; then
+    run_action "lowpower off" || prev_lp=1   # as if it were still on, so the next round tries again
+  fi
 }
 
 # When launchd stops us, put everything back: never leave a Mac that cannot sleep or is stuck in Low Power Mode
 shutdown_cleanup() {
   run_action "lowpower off" || run_action "lowpower off"
   run_action "flag 0" || run_action "flag 0"
+  rm -f "$STATE_DIR/heartbeat"
   log "stopped"
 }
 

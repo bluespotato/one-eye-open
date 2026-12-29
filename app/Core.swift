@@ -12,6 +12,7 @@ enum AwakeState: CaseIterable {
     case paused        // behaves like any other Mac
     case stuckAwake    // paused, but sleep is still blocked
     case stuckAsleep   // on and plugged in, but sleep is not blocked
+    case stopped       // the helper is installed but not running
     case needsSetup    // the helper is not installed
 
     /// Badge at the lower right of the MacBook symbol. The MacBook itself never changes, so the icon doesn't jump
@@ -21,7 +22,7 @@ enum AwakeState: CaseIterable {
         case .batteryAwake: "sparkles"
         case .armed: nil
         case .paused: "moon.fill"
-        case .stuckAwake, .stuckAsleep: "exclamationmark.triangle.fill"
+        case .stuckAwake, .stuckAsleep, .stopped: "exclamationmark.triangle.fill"
         case .needsSetup: "gearshape.fill"
         }
     }
@@ -33,25 +34,35 @@ enum AwakeState: CaseIterable {
         case .armed: "On battery: sleeps normally until an agent works"
         case .paused: "Paused: sleeps normally"
         case .stuckAwake: "Paused, but something is still blocking sleep"
-        case .stuckAsleep: "On, but this Mac can still sleep (too hot, or the helper stopped)"
+        case .stuckAsleep: "On, but this Mac can still sleep (it may be too hot)"
+        case .stopped: "The helper is not running"
         case .needsSetup: "Setup needed"
         }
     }
 }
 
 /// Is the Mac doing something other than what it should? `nil` (unreadable) never counts as wrong
-func isMismatch(paused: Bool, onAC: Bool, sleepBlocked: Bool?) -> Bool {
+func isMismatch(paused: Bool, onAC: Bool, sleepBlocked: Bool?, helperAlive: Bool) -> Bool {
+    if !helperAlive { return true }
     guard let sleepBlocked else { return false }
     return paused ? sleepBlocked : (onAC && !sleepBlocked)
 }
 
 /// On battery, sleep is only ever blocked because the helper sees an agent working
-func awakeState(installed: Bool, paused: Bool, onAC: Bool, sleepBlocked: Bool?, mismatchSeconds: Double = 0) -> AwakeState {
+func awakeState(installed: Bool, paused: Bool, onAC: Bool, sleepBlocked: Bool?, helperAlive: Bool, mismatchSeconds: Double) -> AwakeState {
     guard installed else { return .needsSetup }
-    let late = mismatchSeconds > graceSeconds && isMismatch(paused: paused, onAC: onAC, sleepBlocked: sleepBlocked)
+    let late = mismatchSeconds > graceSeconds
+        && isMismatch(paused: paused, onAC: onAC, sleepBlocked: sleepBlocked, helperAlive: helperAlive)
+    if late && !helperAlive { return .stopped }
     if paused { return late ? .stuckAwake : .paused }
     if onAC { return late ? .stuckAsleep : .active }
     return sleepBlocked == true ? .batteryAwake : .armed
+}
+
+/// setup.sh prints "installed" or "uninstalled", and after that anything the user should know
+func setupNote(_ output: String) -> String? {
+    let lines = output.split(whereSeparator: \.isNewline).dropFirst()
+    return lines.isEmpty ? nil : lines.joined(separator: "\n")
 }
 
 /// The settings file. The helper checks the same keys and ranges again (`load_settings` in helper.sh)

@@ -9,8 +9,8 @@ struct CoreTests {
         if want == got { passed += 1 } else { failed += 1; print("FAIL \(name)\n  want: \(want)\n  got:  \(got)") }
     }
 
-    static func state(_ installed: Bool = true, paused: Bool = false, ac: Bool, blocked: Bool?, wrongFor: Double = 0) -> AwakeState {
-        awakeState(installed: installed, paused: paused, onAC: ac, sleepBlocked: blocked, mismatchSeconds: wrongFor)
+    static func state(_ installed: Bool = true, paused: Bool = false, ac: Bool, blocked: Bool?, wrongFor: Double = 0, alive: Bool = true) -> AwakeState {
+        awakeState(installed: installed, paused: paused, onAC: ac, sleepBlocked: blocked, helperAlive: alive, mismatchSeconds: wrongFor)
     }
 
     /// Left 60% of the 2x bitmap; the badge never reaches this part
@@ -42,12 +42,19 @@ struct CoreTests {
         check("paused, still blocked after 16 s", .stuckAwake, state(paused: true, ac: true, blocked: true, wrongFor: 16))
         check("just plugged in, not blocked yet", .active, state(ac: true, blocked: false, wrongFor: 5))
         check("plugged in, not blocked after 16 s", .stuckAsleep, state(ac: true, blocked: false, wrongFor: 16))
+        check("helper silent for 16 s", .stopped, state(ac: true, blocked: true, wrongFor: 16, alive: false))
+        check("helper silent on battery", .stopped, state(ac: false, blocked: false, wrongFor: 16, alive: false))
+        check("helper silent while paused", .stopped, state(paused: true, ac: true, blocked: false, wrongFor: 16, alive: false))
+        check("helper silent for a moment (just woke up)", .active, state(ac: true, blocked: true, wrongFor: 3, alive: false))
+        check("helper silent counts as wrong", true, isMismatch(paused: false, onAC: false, sleepBlocked: false, helperAlive: false))
+        check("notes: none", nil, setupNote("installed"))
+        check("notes: everything after the first line (AppleScript turns line breaks into \\r)", "One.\nTwo.", setupNote("installed\rOne.\rTwo."))
         check("unreadable is not a warning", .active, state(ac: true, blocked: nil, wrongFor: 99))
         check("battery without an agent is not a warning", .armed, state(ac: false, blocked: false, wrongFor: 99))
-        check("mismatch: paused but blocked", true, isMismatch(paused: true, onAC: false, sleepBlocked: true))
-        check("mismatch: on AC but not blocked", true, isMismatch(paused: false, onAC: true, sleepBlocked: false))
+        check("mismatch: paused but blocked", true, isMismatch(paused: true, onAC: false, sleepBlocked: true, helperAlive: true))
+        check("mismatch: on AC but not blocked", true, isMismatch(paused: false, onAC: true, sleepBlocked: false, helperAlive: true))
         check("mismatch: on battery, either is fine", [false, false],
-              [true, false].map { isMismatch(paused: false, onAC: false, sleepBlocked: $0) })
+              [true, false].map { isMismatch(paused: false, onAC: false, sleepBlocked: $0, helperAlive: true) })
 
         // Settings
         check("settings: defaults", "battery_mode=1\nmin_battery=20\nquiet_minutes=10\n", Settings().text)
