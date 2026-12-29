@@ -302,6 +302,13 @@ check "race: paused long ago -> hands off, another tool may want it awake" "" "$
 fresh; quiet; run; lid Yes; skip 900; run; skip 16; run; skip 16; run
 check "race: it slept normally, now a long DarkWake -> leave it alone" "" "$out"
 
+fresh; quiet; run; lid Yes; skip 3; run; skip 900; run; skip 16; run; skip 16; run
+check "race: seen closing, then it slept normally, now a long DarkWake -> leave it alone" "" "$out"
+fresh; quiet; run; lid Yes; skip 5; run; skip 5; lid No; run; skip 16; run; skip 16; run
+check "race: lid closed and opened again -> stays on" "" "$out"
+fresh; quiet; run; lid Yes; skip 5; run; skip 5; power AC 80; run; skip 16; run; skip 16; run
+check "race: plugged in again before it slept -> stays on" "" "$out"
+
 # Somebody else changed the setting behind our back
 fresh; power AC 80; run; echo 0 > "$FAKE/sd"
 run; check "changed by another program on AC -> block sleep again" "-a disablesleep 1" "$out"
@@ -433,6 +440,11 @@ for tool in /usr/bin/timeout /no/such/timeout; do
   check "time limit ($tool): a missing program is an error" 1 "$(bounded "$FAKE/no such program" >/dev/null 2>&1; [ $? != 0 ] && echo 1)"
 done
 TIMEOUT=/usr/bin/timeout
+
+# A Mac without Low Power Mode must not fill the log
+fresh; run; echo nothing > "$FAKE/key"; lid Yes; n0=$(grep -c "lowpower on FAILED" "$FAKE/log"); run; run; run
+check "same failure again and again -> one line in the log" 1 "$(( $(grep -c "lowpower on FAILED" "$FAKE/log") - n0 ))"
+check "... and it still stays awake" 1 "$(cat "$FAKE/sd")"
 
 # Heartbeat: how the app can tell that the helper is really running
 BEAT="$STATE_DIR/heartbeat"
