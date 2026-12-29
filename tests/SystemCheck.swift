@@ -10,6 +10,7 @@ struct SystemCheck {
         case "blocked": print(Mac.isSleepBlocked().map { $0 ? "1" : "0" } ?? "unreadable")
         case "ac": print(Mac.isOnAC())
         case "alive": print(Helper.isAlive)
+        case "register": try UserFiles.write("/Applications/One Eye Open.app\n", to: UserFiles.appPath)
         case "pause": try UserFiles.setPaused(true); print(UserFiles.isPaused)
         case "resume": try UserFiles.setPaused(false); print(UserFiles.isPaused)
         case "limit 50": var s = UserFiles.loadSettings(); s.minBattery = 50; try UserFiles.write(s.text, to: UserFiles.settings); print(UserFiles.loadSettings().minBattery)

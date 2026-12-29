@@ -34,7 +34,7 @@ app() { "$CHECK/Contents/MacOS/OneEyeOpen" "$@"; }
 
 # as if it had been downloaded: macOS refuses to run programs with this mark until the user approves them
 xattr -r -w com.apple.quarantine "0383;$(printf %x "$(date +%s)");Safari;" "$APP"
-mkdir -p "$MINE"; echo "$APP" > "$MINE/app-path"   # the app does this itself when it starts, checked further down
+app register   # the app does this itself when it starts, checked further down
 
 expect "sleep is allowed before installing" 0 "$(sleep_blocked)"
 expect "app: sees that the helper is missing" missing "$(app helper)"
