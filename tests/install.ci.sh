@@ -84,6 +84,9 @@ wait_for "comes back by itself after being killed" 1
 # Everything else is real: root, the settings, the thermal probe, the time limits, the places where agents keep their logs
 sudo launchctl bootout "system/$LABEL"
 wait_for "stopped: sleep is allowed" 0
+# The helper lets the Mac sleep first and removes its heartbeat a few milliseconds later, so look more than once.
+# A heartbeat that is left behind still fails: it would count as alive for 90 seconds
+for _ in $(seq 10); do [ "$(app alive)" = false ] && break; sleep 1; done
 expect "app: sees that the helper is not running" false "$(app alive)"
 F="$(mktemp -d)"; echo No > "$F/lid"; touch "$F/asked"
 cat > "$F/pmset" <<'EOS'
